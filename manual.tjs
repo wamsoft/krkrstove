@@ -1,0 +1,152 @@
+// Stove クラス (static)
+//
+// STOVE PC SDK 3.x (新 API) を吉里吉里Z から使うためのクラスです。
+// 本ファイルはインターフェースの説明で、実装はプラグイン側にあります。
+//
+// ・要求 (request* / setStat) はすべて非同期で、結果はコールバック関数の第 1 引数に入ります。
+//   失敗したときは文字列 (エラーメッセージ) が渡されます。
+//     例: function(result) { if (typeof result == "String") { /* 失敗 */ } else { /* 成功 */ } }
+// ・init の結果が出る前に出した要求は溜めておき、初期化が済んでから順に発行します。
+//   初期化に失敗したときは、溜めた要求にも同じエラーメッセージを返します。
+// ・SDK の Stove_RunCallback は、プラグインが毎フレーム呼び出します。
+
+class Stove {
+
+	// ---------------------------------------------------------
+	// 初期化
+	// ---------------------------------------------------------
+
+	/**
+	 * ランチャからの起動かどうかを確認し、SDK を初期化する
+	 * @param config 設定の辞書 (省略した項目は既定値)
+	 *  - env:            接続環境 "LIVE" / "SANDBOX" など (既定 "LIVE")
+	 *  - appKey:         アプリケーションキー (既定は DLL の文字列リソース 1)
+	 *  - gameId:         ゲーム ID (既定は DLL の文字列リソース 3)
+	 *  - waitTime:       ランチャの応答を待つ時間 (ミリ秒、既定 60000)
+	 *  - launchLauncher: ランチャが起動していなければ起動するか (既定 true)
+	 * @param cb 完了時のコールバック関数 function(result)
+	 *  - STOVE_PC_INIT_COMPLETE: 初期化完了
+	 *  - STOVE_PC_INIT_RESTART:  ランチャ経由で起動し直される。すぐに終了すること
+	 *  - 文字列:                 失敗 (ランチャに接続できない、など)
+	 * @return 受け付けたら true (初期化中・初期化済みなら false)
+	 */
+	function init(config, cb);
+
+	/**
+	 * SDK を終了する。以後、届いていない結果のコールバックは呼ばれない
+	 */
+	function uninit();
+
+	property initState { getter; } // 初期化状態
+	const STOVE_PC_INIT_NONE     = 0; // 未初期化
+	const STOVE_PC_INIT_PENDING  = 1; // 確認・初期化中
+	const STOVE_PC_INIT_FAIL     = 2; // 失敗 (init を呼び直せる)
+	const STOVE_PC_INIT_COMPLETE = 3; // 初期化完了
+	const STOVE_PC_INIT_RESTART  = 4; // ランチャ経由で起動し直し
+
+	property gameId     { getter; } // 使用中のゲーム ID
+	property sdkVersion { getter; } // SDK の版
+
+	// ---------------------------------------------------------
+	// 所有権
+	// ---------------------------------------------------------
+
+	/**
+	 * 実行中のゲームの所有権情報を取得する
+	 * @param cb コールバック関数。成功時は次の辞書の配列
+	 *  %[ gameId, gameCode, ownershipCode, purchaseDate ]
+	 *  ※所有しているのは ownershipCode == OWNERSHIP_ACQUIRE のものだけ
+	 *    (払い戻し済みなどは OWNERSHIP_LOSE で返る)
+	 */
+	function requestOwnership(cb);
+
+	const OWNERSHIP_ACQUIRE = 1; // 所有している
+	const OWNERSHIP_LOSE    = 2; // 失効 (払い戻しなど)
+	const GAMECODE_BASIC    = 3; // 本編
+	const GAMECODE_DEMO     = 4; // 体験版
+	const GAMECODE_DLC      = 5; // DLC
+
+	// ---------------------------------------------------------
+	// スタッツ
+	// ---------------------------------------------------------
+
+	/**
+	 * スタッツを取得する
+	 * @param statId スタッツ ID (英大文字 / 数字 / _ / -)
+	 * @param cb 成功時は %[ gameId, statId, currentValue, updatedAt ]
+	 */
+	function requestStat(statId, cb);
+
+	/**
+	 * スタッツの値を設定する
+	 * @param statId スタッツ ID
+	 * @param value  値 (32bit 整数)
+	 * @param cb 成功時は %[ currentValue, updated, errorMessage ]
+	 */
+	function setStat(statId, value, cb);
+
+	// ---------------------------------------------------------
+	// 実績
+	// ---------------------------------------------------------
+
+	/**
+	 * 実績を 1 件取得する
+	 * @param achievementId 実績 ID
+	 * @param cb 成功時は %[ achievementId, name, description, defaultImage, achievedImage,
+	 *                       goalValue, valueOperation, type, value, status ]
+	 *  status は "ONGOING" / "ACHIEVED"
+	 */
+	function requestAchievement(achievementId, cb);
+
+	/**
+	 * 実績をすべて取得する
+	 * @param cb 成功時は requestAchievement と同じ辞書の配列
+	 */
+	function requestAllAchievement(cb);
+
+	// ---------------------------------------------------------
+	// ユーザ
+	// ---------------------------------------------------------
+
+	/**
+	 * ログイン中のユーザの情報を取得する
+	 * @param cb 成功時は %[ nickname, userId (整数), gameUserId (userId の文字列表記) ]
+	 */
+	function requestUser(cb);
+
+	// ---------------------------------------------------------
+	// ランキング
+	// ---------------------------------------------------------
+
+	/**
+	 * ランキングを取得する
+	 * @param leaderboardId ランキング ID
+	 * @param pageIndex     ページ番号 (1 起点)
+	 * @param pageSize      1 ページの件数 (1～50)
+	 * @param includeMyRank 自分の順位を先頭に含めるか
+	 * @param cb 成功時は %[ totalCount, items:[ %[ score, rank, nickname, profileImage ], … ] ]
+	 */
+	function requestRank(leaderboardId, pageIndex, pageSize, includeMyRank, cb);
+}
+
+/* 使用例
+
+Plugins.link("krkrstove.dll");
+
+Stove.init(%[ env:"LIVE" ], function(result) {
+	if (result === Stove.STOVE_PC_INIT_RESTART) { System.exit(); return; }
+	if (typeof result == "String") { System.inform(result); System.exit(); return; }
+
+	Stove.requestOwnership(function(list) {
+		var own = false;
+		if (typeof list == "Object") {
+			for (var i = 0; i < list.count; i++) {
+				if (list[i].gameId == Stove.gameId &&
+					list[i].ownershipCode == Stove.OWNERSHIP_ACQUIRE) own = true;
+			}
+		}
+		if (!own) System.exit();
+	});
+});
+
+*/
